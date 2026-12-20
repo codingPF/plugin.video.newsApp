@@ -17,6 +17,9 @@ from .dpTagesschau import DpTagesschau
 from .dpZdfHeute import DpZdfHeute
 #
 class Main(Kodi):
+    """
+    The plugin: top list (ARD and ZDF), ARD folder with archive days, ZDF shows, playing
+    """
 
     # setting ARDArchiveDays: allowed range and value if invalid
     ARCHIVE_DAYS_MIN = 1
@@ -27,20 +30,19 @@ class Main(Kodi):
     TEXT_ARCHIVE = 30021
 
     def __init__(self):
+        """ Plugin call with the parameters of sys.argv """
         super(Main, self).__init__()
         self.logger = self.createLogger('MAIN')
         #
 
     def run(self):
-        """ Handles one plugin call (parameter mode) """
+        """ Handles one plugin call (parameter mode; missing or unknown: top list) """
         mode = self.getParameters('mode')
         self.logger.info('Run Plugin with Parameters {}', self.getParameters())
         if mode == 'playZdfItem':
             self._playZdf(self._urlParameter())
         elif mode == 'play':
             self._play(self._urlParameter())
-        elif mode == 'ardEpisode':
-            self._play(DpTagesschau(self).loadEpisode(self._urlParameter()))
         elif mode == 'zdfFolder':
             self._generateZdfFolder()
         elif mode == 'zdfEntity':
@@ -132,9 +134,7 @@ class Main(Kodi):
     def _generateZdfEntity(self, pUrl):
         """ Videos of a ZDF show """
         self.logger.debug('_generateZdfEntity')
-        ui = KodiUI(self)
-        ui.addItems(DpZdfHeute(self).loadBroadcasts(pUrl), 'playZdfItem')
-        ui.render()
+        self._renderItems(DpZdfHeute(self).loadBroadcasts(pUrl), 'playZdfItem')
 
     def _generateZdfFolder(self):
         """ ZDF folder: the shows """
@@ -147,11 +147,24 @@ class Main(Kodi):
     def _generateARDArchive(self, pDate):
         """ Broadcasts of one day of the ARD archive; an invalid day gives an empty list """
         self.logger.debug('_generateARDArchive {}', pDate)
-        ui = KodiUI(self)
         if self._isDate(pDate):
-            ui.addItems(DpTagesschau(self).loadArchive(pDate), 'play')
+            entries = DpTagesschau(self).loadArchive(pDate)
         else:
             self.logger.error('invalid archive date {}', pDate)
+            entries = []
+        self._renderItems(entries, 'play')
+
+    def _renderItems(self, pEntries, pMode):
+        """
+        Shows a list of videos
+
+        Args:
+            pEntries(list): Params of the data providers
+
+            pMode(str): mode of the plugin call that plays an entry
+        """
+        ui = KodiUI(self)
+        ui.addItems(pEntries, pMode)
         ui.render()
 
     @staticmethod

@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-Data provider for Tagesschau
+Data provider for Tagesschau (ARD)
 
 SPDX-License-Identifier: MIT
 """
 
-# pylint: disable=too-many-lines,line-too-long
+# pylint: disable=line-too-long
 import json
 import re
 import datetime
-from ckfw.params import Params
 from ckfw import utils as pyUtils
 from .dpBase import DpBase
 
@@ -22,10 +21,10 @@ except ImportError:  # Python 2
 
 class DpTagesschau(DpBase):
     """
-    DpTagesschau
-
+    Videos of tagesschau.de: channels (top list), news (ARD folder) and the archive per day
     """
 
+    CHANNEL = 'ARD'
     URL_CHANNELS = 'https://www.tagesschau.de/api2u/channels'
     URL_NEWS = 'https://www.tagesschau.de/api2u/news'
     URL_ARCHIVE = 'https://www.tagesschau.de/archiv/sendungen?datum={}'
@@ -33,130 +32,93 @@ class DpTagesschau(DpBase):
     ARCHIVE_DATA = re.compile(r'data-v\s*=\s*"([^"]*)"')
     # broadcastedOnDateTime, e.g. 2026-12-19T19:00:00+0000
     ARCHIVE_TIME = '%Y-%m-%dT%H:%M:%S%z'
+    IMAGE_VARIANT = '16x9-512'
 
     def __init__(self, pAddon):
+        """
+        Args:
+            pAddon(Kodi): the addon
+        """
         super(DpTagesschau, self).__init__(pAddon, 'DpTagesschau')
 
     def loadData(self):
-        #
+        """
+        Videos of the top list (channels: tagesschau, tagesthemen, livestream, ...)
+
+        Returns:
+            list: Params, entries without video are skipped
+
+        Raises:
+            Exception: network errors, no json
+        """
         self.logger.debug('loadData')
         data = self._loadJson(self.URL_CHANNELS)
         return self._mapEntries(data.get('channels'), self._channelToModel)
 
-    def _channelToModel(self, channel):
+    def _channelToModel(self, pChannel):
         """ Entry of the top list from a channel, None without video """
-        dataModel = Params()
-        dataModel.channel = 'ARD'
-        dataModel.id = channel.get('sophoraId')
-        dataModel.title = channel.get('title')
-        dataModel.aired = self._extractDate(channel)
-        dataModel.image = self._extractImage(channel)
-        dataModel.url = self._extractVideo(channel)
-        if not dataModel.url:
+        url = self._extractVideo(pChannel)
+        if not url:
             return None
+        title = pChannel.get('title')
+        if title is None:  # sometimes the title is empty
+            title = self._extractTrackingTitle(pChannel)
+        dataModel = self._newModel(pChannel.get('sophoraId'), title, self._extractDate(pChannel),
+                                   self._extractImage(pChannel), url)
         dataModel.mode = 'play'
         #
-        # sometimes title is empty
-        if dataModel.title is None:
-            dataModel.title = self._extractTrackingTitle(channel)
-        #
         # current broadcast: air date from its start (epoch seconds)
-        startTime = channel.get('start')
-        if startTime and dataModel.title.startswith('Aktuelle Sendung'):
-            self.logger.debug('Aktuelle Sendung {} start {}', dataModel.title, startTime)
+        startTime = pChannel.get('start')
+        if startTime and title.startswith('Aktuelle Sendung'):
+            self.logger.debug('Aktuelle Sendung {} start {}', title, startTime)
             dataModel.aired = datetime.datetime.fromtimestamp(startTime).strftime('%Y-%m-%d %H:%M:%S')
         #
         # without air date it is a livestream: its tracking length (24 h) is no duration
-        dataModel.duration = self._extractDuration(channel) if dataModel.aired else None
+        dataModel.duration = self._extractDuration(pChannel) if dataModel.aired else None
         return dataModel
 
-    def loadEpisode(self, pUrl):
-        self.logger.debug('loadEpisode for {}', pUrl)
-        data = self._loadJson(pUrl)
-        url = ''
-        for mediadata in data.get('fullvideo')[0].get('mediadata'):
-            if 'h264s' in mediadata:
-                url = mediadata.get('h264s')
-            if 'h264m' in mediadata:
-                url = mediadata.get('h264m')
-            if 'h264l' in mediadata:
-                url = mediadata.get('h264l')
-            if 'h264xl' in mediadata:
-                url = mediadata.get('h264xl')
-            if 'podcastvideom' in mediadata:
-                url = mediadata.get('podcastvideom')
-            if 'adaptivestreaming' in mediadata:
-                url = mediadata.get('adaptivestreaming')
-        self.logger.debug('loadEpisode resolved to {}', url)
-        return url
-
-
     def loadShows(self):
-        #
+        """
+        Videos of the news (ARD folder)
+
+        Returns:
+            list: Params, other types and entries without video are skipped
+
+        Raises:
+            Exception: network errors, no json
+        """
         self.logger.debug('loadShows')
-        # load all top show urls to have the index page for all episodes
         data = self._loadJson(self.URL_NEWS)
         return self._mapEntries(data.get('news'), self._newsToModel)
 
-    def _newsToModel(self, entry):
+    def _newsToModel(self, pEntry):
         """ Video of the news, None for other types or without video """
-        if entry.get('type') != 'video':
+        if pEntry.get('type') != 'video':
             return None
-        dataModel = Params()
-        dataModel.channel = 'ARD'
-        dataModel.id = entry.get('sophoraId')
-        dataModel.title = entry.get('title')
-        dataModel.aired = self._extractDate(entry)
-        dataModel.url = self._extractVideo(entry)
-        if not dataModel.url:
+        url = self._extractVideo(pEntry)
+        if not url:
             return None
-        dataModel.image = self._extractImage(entry)
-        dataModel.duration = self._extractDuration(entry)
-        self.logger.debug('add image for {} {}',dataModel.title,dataModel.image)
+        dataModel = self._newModel(pEntry.get('sophoraId'), pEntry.get('title'), self._extractDate(pEntry),
+                                   self._extractImage(pEntry), url)
+        dataModel.duration = self._extractDuration(pEntry)
         return dataModel
-
-    def loadBroadcasts(self, pUrl):
-        #
-        resultArray = []
-        #
-        self.logger.debug('loadBroadcasts')
-        data = self._loadJson(pUrl)
-        data = data.get('latestBroadcastsPerType')
-        for entry in data:
-            dataModel = Params()
-            dataModel.channel = 'ARD'
-            dataModel.id = entry.get('sophoraId')
-            dataModel.title = entry.get('broadcastTitle')
-            dataModel.aired = entry.get('broadcastDate')[0:19]
-            if entry.get('images') and entry.get('images')[0].get('variants'):
-                allImages = entry.get('images') and entry.get('images')[0].get('variants')
-                #self.logger.debug('allImages {}',allImages)
-                for i in allImages:
-                    self.logger.debug('allImages element {}',i)
-                    if 'gross16x9' in i:
-                        dataModel.image = i.get('gross16x9')
-                    if 'videowebl' in i:
-                        dataModel.image = i.get('videowebl')
-            dataModel.url = entry.get('details')
-            if dataModel.url.startswith('http:'):
-                dataModel.url = dataModel.url.replace('http://','https://')
-            #
-            resultArray.append(dataModel)
-            #
-        return resultArray
 
     def loadArchive(self, pDate):
         """
-        Broadcasts of a day from the archive page
+        Broadcasts of a day from the archive page; a past day is cached for CACHE_FINAL
 
         Args:
             pDate(str): day 'YYYY-MM-DD'
 
         Returns:
             list: Params (aired in epoch seconds), entries without video are skipped
+
+        Raises:
+            Exception: network errors
         """
         self.logger.debug('loadArchive {}', pDate)
-        page = self._loadText(self.URL_ARCHIVE.format(pDate))
+        age = self.CACHE_FINAL if pDate and pDate < datetime.date.today().isoformat() else self.CACHE_LIST
+        page = self._loadText(self.URL_ARCHIVE.format(pDate), pAge=age)
         return self._mapEntries(self._archiveMediaCollections(page), self._archiveToModel)
 
     def _archiveMediaCollections(self, pPage):
@@ -177,16 +139,11 @@ class DpTagesschau(DpBase):
         if not url:
             return None
         meta = pMc.get('meta') or {}
-        dataModel = Params()
-        dataModel.channel = 'ARD'
-        dataModel.id = meta.get('title')
-        dataModel.title = meta.get('title')
-        dataModel.aired = self._epoch(meta.get('broadcastedOnDateTime'))
-        dataModel.url = url
         image = pyUtils.extractJsonValue(meta, 'images', 0, 'url')
-        dataModel.image = image.replace('{size}', '1x1-small').replace('{width}', '512') if image else ''
+        image = image.replace('{size}', '1x1-small').replace('{width}', '512') if image else ''
+        dataModel = self._newModel(meta.get('title'), meta.get('title'), self._epoch(meta.get('broadcastedOnDateTime')),
+                                   image, url)
         dataModel.duration = pyUtils.extractJsonValue(pMc, 'pluginData', 'trackingAgf@all', 'clipData', 'length')
-        self.logger.debug('entry {}', dataModel)
         return dataModel
 
     def _epoch(self, pTimestamp):
@@ -199,47 +156,29 @@ class DpTagesschau(DpBase):
             self.logger.debug('invalid time {}', pTimestamp)
             return None
 
-    def _extractDate(self, rootElement):
+    def _extractDate(self, pElement):
         """ date as local time 'YYYY-MM-DD HH:MM:SS', None without """
-        value = rootElement.get('date')
-        return value[0:19].replace('T', ' ') if value else None
+        return self._localTime(pElement.get('date'))
 
-    def _extractImage(self, rootElement):
-        self.logger.debug('_extractImage from {}',rootElement)
-        image = ''
-        if rootElement.get('teaserImage') is not None:
-            if rootElement.get('teaserImage').get('imageVariants') is not None:
-                if rootElement.get('teaserImage').get('imageVariants').get('16x9-512') is not None:
-                    image = rootElement.get('teaserImage').get('imageVariants').get('16x9-512')
-                elif len(list(rootElement.get('teaserImage').get('imageVariants').keys())) > 0:
-                    imageKey = list(rootElement.get('teaserImage').get('imageVariants').keys())[-1]
-                    image = rootElement.get('teaserImage').get('imageVariants').get(imageKey)
-        self.logger.debug('_extractImage found {}', image)
-        return image
+    def _extractImage(self, pElement):
+        """ Image url (variant IMAGE_VARIANT, else the last one), '' without """
+        return self._pickImage(pyUtils.extractJsonValue(pElement, 'teaserImage', 'imageVariants'), self.IMAGE_VARIANT)
 
-    def _extractVideo(self, rootElement):
-        """ Url of the adaptive stream, '' without (before: an image url, or AttributeError without teaserImage) """
-        self.logger.debug('_extractVideo from {}', rootElement)
-        videourl = pyUtils.extractJsonValue(rootElement, 'streams', 'adaptivestreaming') or ''
-        self.logger.debug('_extractVideo found {}', videourl)
-        return videourl
+    def _extractVideo(self, pElement):
+        """ Url of the adaptive stream, '' without """
+        return pyUtils.extractJsonValue(pElement, 'streams', 'adaptivestreaming') or ''
 
-    def _extractTrackingTitle(self, rootElement):
-        self.logger.debug('_extractTrackingTitle from {}', rootElement)
-        altTitle = 'UNK'
-        if rootElement.get('tracking') is not None:
-            if len(rootElement.get('tracking')) > 1:
-                if rootElement.get('tracking')[1].get('title') is not None:
-                    altTitle = rootElement.get('tracking')[1].get('title')
-                    self.logger.debug('_extractTrackingTitle found {}', altTitle)
-        return altTitle
+    def _extractTrackingTitle(self, pElement):
+        """ Title of the tracking data (second entry), 'UNK' without """
+        title = pyUtils.extractJsonValue(pElement, 'tracking', 1, 'title')
+        return 'UNK' if title is None else title
 
-    def _extractDuration(self, rootElement):
-        self.logger.debug('_extractDuration from {}', rootElement)
-        duration = 0;
-        if rootElement.get('tracking') is not None:
-            if len(rootElement.get('tracking')) > 1:
-                if rootElement.get('tracking')[1].get('length') is not None:
-                    duration = int(rootElement.get('tracking')[1].get('length'))
-                    self.logger.debug('_extractDuration found {}', duration)
-        return duration
+    def _extractDuration(self, pElement):
+        """
+        Length of the tracking data (second entry) in seconds, 0 without
+
+        Raises:
+            ValueError: length is no number (the entry is skipped)
+        """
+        length = pyUtils.extractJsonValue(pElement, 'tracking', 1, 'length')
+        return 0 if length is None else int(length)

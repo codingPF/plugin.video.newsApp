@@ -5,93 +5,98 @@ Data provider for ZDF heute
 SPDX-License-Identifier: MIT
 """
 
-# pylint: disable=too-many-lines,line-too-long
-from ckfw.params import Params
+# pylint: disable=line-too-long
 from ckfw import utils as pyUtils
 from .dpBase import DpBase
 
 
 class DpZdfHeute(DpBase):
     """
-    DpZdfHeute
-
+    Videos of the ZDF heute app: stage (top list), shows (ZDF folder), videos of a show and their streams
     """
 
+    CHANNEL = 'ZDF'
     URL_TV_PAGE = 'https://zdf-prod-futura.zdf.de/news/tv-page'
+    VIDEO_API_HEADER = {'Api-Auth': 'Bearer 20c238b5345eb428d01ae5c748c5076f033dfcc7'}
+    IMAGE_LAYOUT = 'original'
+    # stream api urls of a teaser video, in this order
+    VIDEO_KEYS = ('streamApiUrlIOS', 'streamApiUrlAndroid', 'streamApiUrlVoice')
 
     def __init__(self, pAddon):
+        """
+        Args:
+            pAddon(Kodi): the addon
+        """
         super(DpZdfHeute, self).__init__(pAddon, 'DpZdfHeute')
 
     def loadData(self):
-        """ Videos of the top list (stage of the tv page) """
+        """
+        Videos of the top list (stage of the tv page)
+
+        Returns:
+            list: Params, entries without video are skipped
+
+        Raises:
+            Exception: network errors, no json
+        """
         data = self._loadJson(self.URL_TV_PAGE)
         return self._mapEntries(pyUtils.extractJsonValue(data, 'stage', 'teaser'), self._teaserToModel)
 
     def loadBroadcasts(self, pUrl):
-        """ Videos of all modules of a show page """
+        """
+        Videos of all modules of a show page
+
+        Args:
+            pUrl(str): url of the show page
+
+        Returns:
+            list: Params, entries without video are skipped
+
+        Raises:
+            Exception: network errors, no json
+        """
         resultArray = []
         data = self._loadJson(pUrl)
-        modules = data.get('module') or []
-        for module in modules:
+        for module in data.get('module') or []:
             if isinstance(module, dict):
                 resultArray.extend(self._mapEntries(module.get('teaser'), self._teaserToModel))
         return resultArray
 
-    def _teaserToModel(self, teaser):
+    def _teaserToModel(self, pTeaser):
         """ Video entry from a teaser, None without video """
-        dataModel = Params()
-        dataModel.channel = 'ZDF'
-        dataModel.id = teaser.get('id')
-        dataModel.title = teaser.get('title')
-        dataModel.description = teaser.get('description')
-        dataModel.aired = self._extractDate(teaser)
-        dataModel.image = self._extractImage(teaser)
-        dataModel.url = self._extractVideo(teaser)
-        if not dataModel.url:
+        url = self._extractVideo(pTeaser)
+        if not url:
             return None
+        dataModel = self._newModel(pTeaser.get('id'), pTeaser.get('title'), self._extractDate(pTeaser),
+                                   self._extractImage(pTeaser), url)
+        dataModel.description = pTeaser.get('description')
         dataModel.mode = 'playZdfItem'
-        if teaser.get('video') is not None:
-            dataModel.duration = teaser.get('video').get('duration')
+        dataModel.duration = pyUtils.extractJsonValue(pTeaser, 'video', 'duration')
         return dataModel
 
     def loadShows(self):
-        """ The shows (first module of the tv page) """
+        """
+        The shows (first module of the tv page)
+
+        Returns:
+            list: Params with the url of the show page, entries without url are skipped
+
+        Raises:
+            Exception: network errors, no json
+        """
         data = self._loadJson(self.URL_TV_PAGE)
         return self._mapEntries(pyUtils.extractJsonValue(data, 'module', 0, 'teaser'), self._showToModel)
 
-    def _showToModel(self, channel):
+    def _showToModel(self, pShow):
         """ Folder entry of a show, None without url """
-        if not channel.get('url'):
+        if not pShow.get('url'):
             return None
-        dataModel = Params()
-        dataModel.channel = 'ZDF'
-        dataModel.id = channel.get('id')
-        dataModel.title = channel.get('title')
-        dataModel.aired = self._extractDate(channel)
-        dataModel.image = self._extractImage(channel)
-        dataModel.url = channel.get('url')
-        return dataModel
-
-    ## https://zdf-prod-futura.zdf.de/news/abo-brands
-    ## https://zdf-prod-futura.zdf.de/news/start-page
-
-    def _loadMore(self):
-                #
-        data = self._loadJson('https://zdf-prod-futura.zdf.de/news/start-page')
-        #
-        data = data.get('navigation')
-        data = data.get('menuItems')
-        for menuItem in data:
-            dataModel = Params()
-            dataModel.channel = 'ZDF'
-            dataModel.id = menuItem.get('id')
-            dataModel.title = menuItem.get('title')
-            dataModel.aired = self._extractDate(menuItem)
-            dataModel.url = menuItem.get('url')
+        return self._newModel(pShow.get('id'), pShow.get('title'), self._extractDate(pShow),
+                              self._extractImage(pShow), pShow.get('url'))
 
     def loadVideoUrl(self, pUrl):
         """
-        Stream urls of a video (first quality of each format)
+        Stream urls of a video (first quality of each format), never from the cache
 
         Args:
             pUrl(str): stream api url of the teaser (streamApiUrlIOS, ...)
@@ -102,7 +107,7 @@ class DpZdfHeute(DpBase):
         Raises:
             Exception: network errors, no json
         """
-        data = self._loadJson(pUrl, {'Api-Auth':'Bearer 20c238b5345eb428d01ae5c748c5076f033dfcc7'})
+        data = self._loadJson(pUrl, self.VIDEO_API_HEADER, pAge=0)
         #
         urls = {'application/x-mpegURL': [], 'video/mp4': []}
         for prio in pyUtils.extractJsonValue(data, 'priorityList') or []:
@@ -112,33 +117,18 @@ class DpZdfHeute(DpBase):
                     urls[formitaeten.get('mimeType')].append(url)
         return {'adaptive': urls['application/x-mpegURL'], 'mp4': urls['video/mp4']}
 
-    def _extractImage(self, rootElement):
-        self.logger.debug('_extractImage from {}',rootElement)
-        image = ''
-        if rootElement.get('teaserImage') is not None:
-            if rootElement.get('teaserImage').get('layouts') is not None:
-                if rootElement.get('teaserImage').get('layouts').get('original') is not None:
-                    image = rootElement.get('teaserImage').get('layouts').get('original')
-                elif len(list(rootElement.get('teaserImage').get('layouts').keys())) > 0:
-                    imageKey = list(rootElement.get('teaserImage').get('layouts').keys())[-1]
-                    image = rootElement.get('teaserImage').get('layouts').get(imageKey)
-        self.logger.debug('_extractImage found {}',image)
-        return image
+    def _extractImage(self, pElement):
+        """ Image url (layout IMAGE_LAYOUT, else the last one), '' without """
+        return self._pickImage(pyUtils.extractJsonValue(pElement, 'teaserImage', 'layouts'), self.IMAGE_LAYOUT)
 
-    def _extractVideo(self, rootElement):
-        self.logger.debug('_extractVideo from {}',rootElement)
-        videourl = ''
-        if rootElement.get('video') is not None:
-            if rootElement.get('video').get('streamApiUrlIOS') is not None:
-                videourl = rootElement.get('video').get('streamApiUrlIOS')
-            elif rootElement.get('video').get('streamApiUrlAndroid') is not None:
-                videourl = rootElement.get('video').get('streamApiUrlAndroid')
-            elif rootElement.get('video').get('streamApiUrlVoice') is not None:
-                videourl = rootElement.get('video').get('streamApiUrlVoice')
-        self.logger.debug('_extractVideo found {}',videourl)
-        return videourl;
+    def _extractVideo(self, pElement):
+        """ Stream api url of the teaser video (first of VIDEO_KEYS), '' without """
+        for key in self.VIDEO_KEYS:
+            url = pyUtils.extractJsonValue(pElement, 'video', key)
+            if url is not None:
+                return url
+        return ''
 
-    def _extractDate(self, rootElement):
+    def _extractDate(self, pElement):
         """ editorialDate as local time 'YYYY-MM-DD HH:MM:SS', None without """
-        value = rootElement.get('editorialDate')
-        return value[0:19].replace('T', ' ') if value else None
+        return self._localTime(pElement.get('editorialDate'))
