@@ -127,6 +127,24 @@ class Main(Kodi):
         ui.addItems(dataArray,'play')
         ui.render()
 
+    def _loadSource(self, pName, pLoader):
+        """
+        Entries of one source for the top list; on an error the other source is still shown.
+
+        Args:
+            pName(str): name of the source for the log
+
+            pLoader(function): returns the entries
+
+        Returns:
+            list: the entries, [] on an error (logged)
+        """
+        try:
+            return pLoader()
+        except Exception as err:  # pylint: disable=broad-except
+            self.logger.error('{} not loaded: {!r}', pName, err)
+            return []
+
     # generate top level menu
     # Folder for ARD and ZDF
     # plus items for all top level episodes for this day
@@ -137,14 +155,14 @@ class Main(Kodi):
         ui = KodiUI(self)
         #
         if self.isUseArd():
-            dataArray.extend(DpTagesschau(self).loadData())
+            dataArray.extend(self._loadSource('ARD', DpTagesschau(self).loadData))
             #
             ardFolderUrl = self.generateUrl({'mode': "ardFolder"})
             ardIcon = pyUtils.createPath((self.getAddonPath(), 'resources', 'icons', 'ard.png'))
             ui.addDirectoryItem(pTitle='ARD', pUrl=ardFolderUrl, pIcon=ardIcon)
         #
         if self.isUseZdf():
-            dataArray.extend(DpZdfHeute(self).loadData())
+            dataArray.extend(self._loadSource('ZDF', DpZdfHeute(self).loadData))
             #
             zdfFolderUrl = self.generateUrl({'mode': "zdfFolder"})
             zdfIcon = pyUtils.createPath((self.getAddonPath(), 'resources', 'icons', 'zdf.png'))

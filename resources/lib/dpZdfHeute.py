@@ -6,118 +6,79 @@ SPDX-License-Identifier: MIT
 """
 
 # pylint: disable=too-many-lines,line-too-long
-import json
-import time
-from ckfw.webResource import WebResource
 from ckfw.params import Params
+from ckfw import utils as pyUtils
+from .dpBase import DpBase
 
 
-class DpZdfHeute(object):
+class DpZdfHeute(DpBase):
     """
     DpZdfHeute
 
     """
 
+    URL_TV_PAGE = 'https://zdf-prod-futura.zdf.de/news/tv-page'
+
     def __init__(self, pAddon):
-        self.addon = pAddon
-        self.logger = self.addon.createLogger('DpZdfHeute')
-        self.starttime = time.time()
+        super(DpZdfHeute, self).__init__(pAddon, 'DpZdfHeute')
 
     def loadData(self):
-        #
-        resultArray = []
-        #
-        # self.kodiPG = PG.KodiProgressDialog()
-        # self.kodiPG.create(30102)
-        #
-        dn = WebResource(self.addon, 'https://zdf-prod-futura.zdf.de/news/tv-page')
-        dataString = dn.retrieveAsString()
-        data = json.loads(dataString)
-        #
-        data = data.get('stage')
-        data = data.get('teaser')
-        for channel in data:
-            dataModel = Params()
-            dataModel.channel = 'ZDF'
-            dataModel.id = channel.get('id')
-            dataModel.title = channel.get('title')
-            dataModel.aired = self._extractDate(channel)
-            dataModel.image = self._extractImage(channel)
-            dataModel.urlAdaptive = self._extractVideo(channel);
-            dataModel.url = dataModel.urlAdaptive
-            dataModel.mode = 'playZdfItem'
-            if channel.get('video') is not None:
-                dataModel.duration = channel.get('video').get('duration')
-            #
-            resultArray.append(dataModel)
-            #
-        return resultArray
+        """ Videos of the top list (stage of the tv page) """
+        data = self._loadJson(self.URL_TV_PAGE)
+        return self._mapEntries(pyUtils.extractJsonValue(data, 'stage', 'teaser'), self._teaserToModel)
 
     def loadBroadcasts(self, pUrl):
-        #
+        """ Videos of all modules of a show page """
         resultArray = []
-        #
-        # self.kodiPG = PG.KodiProgressDialog()
-        # self.kodiPG.create(30102)
-        #
-        dn = WebResource(self.addon, pUrl)
-        dataString = dn.retrieveAsString()
-        data = json.loads(dataString)
-        #
-        modules = data.get('module')
+        data = self._loadJson(pUrl)
+        modules = data.get('module') or []
         for module in modules:
-            teasers = module.get('teaser')
-            for teaser in teasers:
-                dataModel = Params()
-                dataModel.channel = 'ZDF'
-                dataModel.id = teaser.get('id')
-                dataModel.title = teaser.get('title')
-                dataModel.description = teaser.get('description')
-                dataModel.aired = self._extractDate(teaser)
-                dataModel.image = self._extractImage(teaser)
-                dataModel.urlAdaptive = self._extractVideo(teaser);
-                dataModel.url = dataModel.urlAdaptive
-                if teaser.get('video') is not None:
-                    dataModel.duration = teaser.get('video').get('duration')
-                #
-                resultArray.append(dataModel)
-                #
+            if isinstance(module, dict):
+                resultArray.extend(self._mapEntries(module.get('teaser'), self._teaserToModel))
         return resultArray
 
+    def _teaserToModel(self, teaser):
+        """ Video entry from a teaser, None without video """
+        dataModel = Params()
+        dataModel.channel = 'ZDF'
+        dataModel.id = teaser.get('id')
+        dataModel.title = teaser.get('title')
+        dataModel.description = teaser.get('description')
+        dataModel.aired = self._extractDate(teaser)
+        dataModel.image = self._extractImage(teaser)
+        dataModel.urlAdaptive = self._extractVideo(teaser)
+        if not dataModel.urlAdaptive:
+            return None
+        dataModel.url = dataModel.urlAdaptive
+        dataModel.mode = 'playZdfItem'
+        if teaser.get('video') is not None:
+            dataModel.duration = teaser.get('video').get('duration')
+        return dataModel
+
     def loadShows(self):
-        #
-        resultArray = []
-        #
-        # self.kodiPG = PG.KodiProgressDialog()
-        # self.kodiPG.create(30102)
-        #
-        dn = WebResource(self.addon, 'https://zdf-prod-futura.zdf.de/news/tv-page')
-        dataString = dn.retrieveAsString()
-        data = json.loads(dataString)
-        #
-        data = data.get('module')
-        data = data[0].get('teaser')
-        for channel in data:
-            dataModel = Params()
-            dataModel.channel = 'ZDF'
-            dataModel.id = channel.get('id')
-            dataModel.title = channel.get('title')
-            dataModel.aired = self._extractDate(channel)
-            dataModel.image = self._extractImage(channel)
-            dataModel.url = channel.get('url')
-            #
-            resultArray.append(dataModel)
-            #
-        return resultArray
+        """ The shows (first module of the tv page) """
+        data = self._loadJson(self.URL_TV_PAGE)
+        return self._mapEntries(pyUtils.extractJsonValue(data, 'module', 0, 'teaser'), self._showToModel)
+
+    def _showToModel(self, channel):
+        """ Folder entry of a show, None without url """
+        if not channel.get('url'):
+            return None
+        dataModel = Params()
+        dataModel.channel = 'ZDF'
+        dataModel.id = channel.get('id')
+        dataModel.title = channel.get('title')
+        dataModel.aired = self._extractDate(channel)
+        dataModel.image = self._extractImage(channel)
+        dataModel.url = channel.get('url')
+        return dataModel
 
     ## https://zdf-prod-futura.zdf.de/news/abo-brands
     ## https://zdf-prod-futura.zdf.de/news/start-page
-    
+
     def _loadMore(self):
                 #
-        dn = WebResource(self.addon, 'https://zdf-prod-futura.zdf.de/news/start-page')
-        dataString = dn.retrieveAsString()
-        data = json.loads(dataString)
+        data = self._loadJson('https://zdf-prod-futura.zdf.de/news/start-page')
         #
         data = data.get('navigation')
         data = data.get('menuItems')
@@ -130,9 +91,7 @@ class DpZdfHeute(object):
             dataModel.url = menuItem.get('url')
 
     def loadVideoUrl(self, pUrl):
-        dn = WebResource(self.addon, pUrl, {'Api-Auth':'Bearer 20c238b5345eb428d01ae5c748c5076f033dfcc7'})
-        dataString = dn.retrieveAsString()
-        data = json.loads(dataString)
+        data = self._loadJson(pUrl, {'Api-Auth':'Bearer 20c238b5345eb428d01ae5c748c5076f033dfcc7'})
         #
         urlsAdaptive = []
         urlsMp4 = []
@@ -169,11 +128,11 @@ class DpZdfHeute(object):
                 if rootElement.get('teaserImage').get('layouts').get('original') is not None:
                     image = rootElement.get('teaserImage').get('layouts').get('original')
                 elif len(list(rootElement.get('teaserImage').get('layouts').keys())) > 0:
-                    imageKey = list(rootElement.get('teaserImage').get('layouts').keys())[-1] 
+                    imageKey = list(rootElement.get('teaserImage').get('layouts').keys())[-1]
                     image = rootElement.get('teaserImage').get('layouts').get(imageKey)
         self.logger.debug('_extractImage found {}',image)
         return image
-    
+
     def _extractVideo(self, rootElement):
         self.logger.debug('_extractVideo from {}',rootElement)
         videourl = ''
