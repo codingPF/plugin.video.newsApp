@@ -13,10 +13,10 @@
         <provides>video</provides>
     </extension>
     <extension point="xbmc.addon.metadata">
-        <summary lang="de_DE">News App</summary>
-        <summary lang="en_GB">News App</summary>
-        <description lang="de_DE">News aus der Tagesschau App und ZDF Heute App</description>
-        <description lang="en_GB">News from Tagessschau App and ZDF Heute App</description>
+        <summary lang="de_DE">Tagesschau und ZDF heute</summary>
+        <summary lang="en_GB">Tagesschau and ZDF heute</summary>
+        <description lang="de_DE">Nachrichten-Videos aus der Tagesschau App und der ZDF heute App</description>
+        <description lang="en_GB">News videos from the Tagesschau app and the ZDF heute app</description>
         <news>
 v1.3.0
 - add ARD Archive
@@ -55,10 +55,10 @@ v1.0.1
 - fix for Kodi19 binary download issue
 		</news>
         <platform>all</platform>
-        <language>de en</language>
+        <language>de</language>
         <license>MIT</license>
         <source>https://github.com/codingPF/plugin.video.newsApp</source>
-        <email>j-doo@gmx.d</email>
+        <email>j-doo@gmx.de</email>
         <assets>
             <icon>resources/icon.png</icon>
             <fanart>resources/fanart.jpg</fanart>

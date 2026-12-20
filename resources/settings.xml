@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings>
 	<category label="30000">
-		<setting id="useARD"     type="bool"     label="30001"     default="true"/>
-		<setting id="useZDF"     type="bool"     label="30002"     default="true"/>
-		<setting id="ARDArchiveDays"     type="number"     label="30003"     default="3"/>
-		<setting id="lastUsed"   type="number"   label="30002"     default="0"      visible="false"/>
+		<setting id="useARD"         type="bool"     label="30001"     default="true"/>
+		<setting id="useZDF"         type="bool"     label="30002"     default="true"/>
+		<setting id="ARDArchiveDays" type="slider"   label="30003"     default="3"     range="1,1,14" option="int"/>
 	</category>
 </settings>

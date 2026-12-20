@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Data provider for Tagesschau
+Data provider for ZDF heute
 
 SPDX-License-Identifier: MIT
 """
@@ -46,10 +46,9 @@ class DpZdfHeute(DpBase):
         dataModel.description = teaser.get('description')
         dataModel.aired = self._extractDate(teaser)
         dataModel.image = self._extractImage(teaser)
-        dataModel.urlAdaptive = self._extractVideo(teaser)
-        if not dataModel.urlAdaptive:
+        dataModel.url = self._extractVideo(teaser)
+        if not dataModel.url:
             return None
-        dataModel.url = dataModel.urlAdaptive
         dataModel.mode = 'playZdfItem'
         if teaser.get('video') is not None:
             dataModel.duration = teaser.get('video').get('duration')
@@ -91,34 +90,27 @@ class DpZdfHeute(DpBase):
             dataModel.url = menuItem.get('url')
 
     def loadVideoUrl(self, pUrl):
+        """
+        Stream urls of a video (first quality of each format)
+
+        Args:
+            pUrl(str): stream api url of the teaser (streamApiUrlIOS, ...)
+
+        Returns:
+            dict: {'adaptive': [hls urls], 'mp4': [mp4 urls]}, empty lists if there is none
+
+        Raises:
+            Exception: network errors, no json
+        """
         data = self._loadJson(pUrl, {'Api-Auth':'Bearer 20c238b5345eb428d01ae5c748c5076f033dfcc7'})
         #
-        urlsAdaptive = []
-        urlsMp4 = []
-        for prio in data.get('priorityList'):
-            for formitaeten in prio.get('formitaeten'):
-                if (formitaeten.get('mimeType') == 'application/x-mpegURL'):
-                    url = self.extractValue(formitaeten, 'qualities', 0, 'audio', 'tracks', 0, 'uri')
-                    if (url is not None):
-                        urlsAdaptive.append(url)
-                if (formitaeten.get('mimeType') == 'video/mp4'):
-                    url = self.extractValue(formitaeten, 'qualities', 0, 'audio', 'tracks', 0, 'uri')
-                    if (url is not None):
-                        urlsMp4.append(url)
-        return {'adaptive': urlsAdaptive, 'mp4': urlsMp4}
-
-
-
-    def extractValue(self, rootElement, *args):
-        root = rootElement;
-        for searchPath in args:
-            if root is None:
-                return None
-            elif isinstance(root, list):
-                root = root[searchPath]
-            else:
-                root = root.get(searchPath)
-        return root;
+        urls = {'application/x-mpegURL': [], 'video/mp4': []}
+        for prio in pyUtils.extractJsonValue(data, 'priorityList') or []:
+            for formitaeten in pyUtils.extractJsonValue(prio, 'formitaeten') or []:
+                url = pyUtils.extractJsonValue(formitaeten, 'qualities', 0, 'audio', 'tracks', 0, 'uri')
+                if url and formitaeten.get('mimeType') in urls:
+                    urls[formitaeten.get('mimeType')].append(url)
+        return {'adaptive': urls['application/x-mpegURL'], 'mp4': urls['video/mp4']}
 
     def _extractImage(self, rootElement):
         self.logger.debug('_extractImage from {}',rootElement)
@@ -147,8 +139,6 @@ class DpZdfHeute(DpBase):
         return videourl;
 
     def _extractDate(self, rootElement):
-        dt = '1970-01-01 00:00:00'
-        if rootElement.get('editorialDate') is not None:
-            if len(rootElement.get('editorialDate')) > 0:
-                dt = rootElement.get('editorialDate')[0:19].replace('T', ' ')
-        return dt;
+        """ editorialDate as local time 'YYYY-MM-DD HH:MM:SS', None without """
+        value = rootElement.get('editorialDate')
+        return value[0:19].replace('T', ' ') if value else None

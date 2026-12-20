@@ -5,13 +5,26 @@ The main addon module
 SPDX-License-Identifier: MIT
 
 """
+import datetime
+import re
+import xbmcgui
+import xbmcplugin
 from ckfw.kodi import Kodi
 from ckfw.kodiUi import KodiUI
+from ckfw import addon as ckfwAddon
 from ckfw import utils as pyUtils
 from .dpTagesschau import DpTagesschau
 from .dpZdfHeute import DpZdfHeute
 #
 class Main(Kodi):
+
+    # setting ARDArchiveDays: allowed range and value if invalid
+    ARCHIVE_DAYS_MIN = 1
+    ARCHIVE_DAYS_MAX = 14
+    ARCHIVE_DAYS_DEFAULT = 3
+    # localized texts (strings.po)
+    TEXT_NO_VIDEO = 30020
+    TEXT_ARCHIVE = 30021
 
     def __init__(self):
         super(Main, self).__init__()
@@ -19,113 +32,138 @@ class Main(Kodi):
         #
 
     def run(self):
-        #
+        """ Handles one plugin call (parameter mode) """
         mode = self.getParameters('mode')
-        parameterId = self.getParameters('id')
         self.logger.info('Run Plugin with Parameters {}', self.getParameters())
         if mode == 'playZdfItem':
-            tgtUrl = pyUtils.b64decode(self.getParameters('urlB64'))
-            self.logger.debug('resolve target url for ZDF {}', tgtUrl)
-            vLinks = DpZdfHeute(self).loadVideoUrl(tgtUrl)
-            self.logger.debug('VideoUrls {}', vLinks)
-            if vLinks is not None:
-                if (len(vLinks.get('adaptive')) > 0):
-                    self.logger.debug('VideoUrls adaptive {}', vLinks.get('adaptive'))
-                    tgtUrl = vLinks.get('adaptive')[0]
-                elif (len(vLinks.get('mp4')) > 0):
-                    self.logger.debug('VideoUrls mp4 {}', vLinks.get('mp4'))
-                    tgtUrl = vLinks.get('mp4')[0]
-                self.logger.info('Play Url {}', tgtUrl)
-                self.playItem(tgtUrl)
+            self._playZdf(self._urlParameter())
         elif mode == 'play':
-            tgtUrl = pyUtils.b64decode(self.getParameters('urlB64'))
-            self.logger.info('Play Url {}', tgtUrl)
-            self.playItem(tgtUrl)
-                                
+            self._play(self._urlParameter())
         elif mode == 'ardEpisode':
-            tgtUrl = pyUtils.b64decode(self.getParameters('urlB64'))
-            vLinks = DpTagesschau(self).loadEpisode(tgtUrl)
-            self.playItem(vLinks)
-            #
+            self._play(DpTagesschau(self).loadEpisode(self._urlParameter()))
         elif mode == 'zdfFolder':
-            #
             self._generateZdfFolder()
-            #
         elif mode == 'zdfEntity':
-            #
-            tgtUrl = pyUtils.b64decode(self.getParameters('urlB64'))
-            self._generateZdfEntity(tgtUrl)
-            #
+            self._generateZdfEntity(self._urlParameter())
         elif mode == 'ardFolder':
-            #
             self._generateArdFolder()
-            #
         elif mode == 'ARDArchive':
             self._generateARDArchive(self.getParameters('date'))
         else:
             self._generateTopNewsList()
 
-        #
+    def _urlParameter(self):
+        """ The url of the call (parameter urlB64), '' without """
+        value = self.getParameters('urlB64')
+        return pyUtils.b64decode(value) if value else ''
 
     # General
     def isUseZdf(self):
+        """ Setting: show ZDF """
         return self.getSetting('useZDF') == 'true'
 
     def isUseArd(self):
+        """ Setting: show ARD """
         return self.getSetting('useARD') == 'true'
-    
+
     def getARDArchiveDaysBack(self):
-        value = self.getSetting('ARDArchiveDays')
-        return int(value) if value else 3
-    
+        """ Setting: days of the ARD archive (ARCHIVE_DAYS_MIN..MAX, ARCHIVE_DAYS_DEFAULT if invalid) """
+        try:
+            days = int(float(self.getSetting('ARDArchiveDays')))
+        except ValueError:
+            return self.ARCHIVE_DAYS_DEFAULT
+        return max(self.ARCHIVE_DAYS_MIN, min(self.ARCHIVE_DAYS_MAX, days))
+
+    def _icon(self, pName):
+        """ Path of an icon in resources/icons """
+        return pyUtils.createPath((self.getAddonPath(), 'resources', 'icons', pName))
+
+    # Play
+
+    def _play(self, pUrl):
+        """ Resolves the call to pUrl; without url the call fails """
+        if not pUrl:
+            self._playFailed('no url')
+            return
+        self.logger.info('Play Url {}', pUrl)
+        self.playItem(pUrl)
+
+    def _playZdf(self, pUrl):
+        """ Resolves a ZDF video: first adaptive (hls) stream, else first mp4 """
+        self.logger.debug('resolve target url for ZDF {}', pUrl)
+        try:
+            vLinks = DpZdfHeute(self).loadVideoUrl(pUrl)
+        except Exception as err:  # pylint: disable=broad-except
+            self.logger.error('ZDF video not loaded {}: {!r}', pUrl, err)
+            vLinks = {}
+        self.logger.debug('VideoUrls {}', vLinks)
+        urls = vLinks.get('adaptive', []) + vLinks.get('mp4', [])
+        if not urls:
+            self._playFailed('no stream for {}'.format(pUrl))
+            return
+        self._play(urls[0])
+
+    def _playFailed(self, pReason):
+        """ Tells Kodi that the call has no video (no endless waiting) and shows a notification """
+        self.logger.error('play failed: {}', pReason)
+        xbmcplugin.setResolvedUrl(self.getAddonHandle(), False, xbmcgui.ListItem(offscreen=True))
+        # text with umlauts: unicode, as utf-8 bytes for Kodi 18 (Python 2)
+        message = u'Notification({0},{1})'.format(pyUtils.py2_decode(ckfwAddon.getAddonInfo('name')),
+                                                   pyUtils.py2_decode(self.localizeString(self.TEXT_NO_VIDEO)))
+        self.executebuiltin(pyUtils.py2_encode(message))
+
     # Processors
-    
-    # generate all ARD episodes from news
+
     def _generateArdFolder(self):
+        """ ARD folder: one archive folder per day (setting ARDArchiveDays), then the videos of the news """
         self.logger.debug('_generateArdFolder')
-        dataArray = []
-        dataArray.extend(DpTagesschau(self).loadShows())
-        from datetime import date, timedelta
-        last_three_dates = [
-            (date.today() - timedelta(days=i)).isoformat()
-            for i in range(self.getARDArchiveDaysBack())
-        ]
-
+        dataArray = DpTagesschau(self).loadShows()
         ui = KodiUI(self)
-        for d in last_three_dates:
-            ui.addDirectoryItem(pTitle='Archive ' + d, pUrl=self.generateUrl({'mode': "ARDArchive", 'date':d}), pIcon='https://upload.wikimedia.org/wikipedia/commons/0/06/Tagesschau.de_logo.svg')
-
-        ui.addItems(dataArray,'play')
-        #
+        archiveIcon = self._icon('ard.png')
+        today = datetime.date.today()
+        for i in range(self.getARDArchiveDaysBack()):
+            day = today - datetime.timedelta(days=i)
+            title = self.localizeString(self.TEXT_ARCHIVE).format(pyUtils.py2_decode(day.strftime('%d.%m.%Y')))
+            ui.addDirectoryItem(pTitle=title, pUrl=self.generateUrl({'mode': 'ARDArchive', 'date': day.isoformat()}),
+                                pIcon=archiveIcon)
+        ui.addItems(dataArray, 'play')
         ui.render()
 
-    # generate all episodes for a ZDF show
     def _generateZdfEntity(self, pUrl):
+        """ Videos of a ZDF show """
         self.logger.debug('_generateZdfEntity')
-        dataArray = []
-        dataArray.extend(DpZdfHeute(self).loadBroadcasts(pUrl))
         ui = KodiUI(self)
-        ui.addItems(dataArray, 'playZdfItem')
+        ui.addItems(DpZdfHeute(self).loadBroadcasts(pUrl), 'playZdfItem')
         ui.render()
-    
-    # generate all ZDF shows
+
     def _generateZdfFolder(self):
+        """ ZDF folder: the shows """
         self.logger.debug('_generateZdfFolder')
-        dataArray = []
-        dataArray.extend(DpZdfHeute(self).loadShows())
         ui = KodiUI(self)
-        ui.addDirectories(dataArray,'zdfEntity')
+        ui.addDirectories(DpZdfHeute(self).loadShows(), 'zdfEntity')
         ui.render()
         self.setViewId(self.resolveViewId('THUMBNAIL'))
 
-    # ARD Archive
     def _generateARDArchive(self, pDate):
-        self.logger.debug('_generateARDArchive')
-        dataArray = []
-        dataArray.extend(DpTagesschau(self).loadArchive(pDate))
+        """ Broadcasts of one day of the ARD archive; an invalid day gives an empty list """
+        self.logger.debug('_generateARDArchive {}', pDate)
         ui = KodiUI(self)
-        ui.addItems(dataArray,'play')
+        if self._isDate(pDate):
+            ui.addItems(DpTagesschau(self).loadArchive(pDate), 'play')
+        else:
+            self.logger.error('invalid archive date {}', pDate)
         ui.render()
+
+    @staticmethod
+    def _isDate(pValue):
+        """ True for a valid day 'YYYY-MM-DD' """
+        if not pValue or not re.match(r'^\d{4}-\d{2}-\d{2}$', pValue):
+            return False
+        try:
+            datetime.datetime.strptime(pValue, '%Y-%m-%d')
+        except ValueError:
+            return False
+        return True
 
     def _loadSource(self, pName, pLoader):
         """
@@ -145,30 +183,24 @@ class Main(Kodi):
             self.logger.error('{} not loaded: {!r}', pName, err)
             return []
 
-    # generate top level menu
-    # Folder for ARD and ZDF
-    # plus items for all top level episodes for this day
     def _generateTopNewsList(self):
+        """
+        Top list: folders for ARD and ZDF plus the current videos of both,
+        newest first, videos without air date (livestream) at the end
+        """
         self.logger.debug('_generateTopNewsList')
-        self.logger.debug('Settings: isUseArd "{}" isUseZdf "{}" type of {}', self.isUseArd(), self.isUseZdf(), type(self.isUseArd()));
         dataArray = []
         ui = KodiUI(self)
         #
         if self.isUseArd():
             dataArray.extend(self._loadSource('ARD', DpTagesschau(self).loadData))
-            #
-            ardFolderUrl = self.generateUrl({'mode': "ardFolder"})
-            ardIcon = pyUtils.createPath((self.getAddonPath(), 'resources', 'icons', 'ard.png'))
-            ui.addDirectoryItem(pTitle='ARD', pUrl=ardFolderUrl, pIcon=ardIcon)
+            ui.addDirectoryItem(pTitle='ARD', pUrl=self.generateUrl({'mode': 'ardFolder'}), pIcon=self._icon('ard.png'))
         #
         if self.isUseZdf():
             dataArray.extend(self._loadSource('ZDF', DpZdfHeute(self).loadData))
-            #
-            zdfFolderUrl = self.generateUrl({'mode': "zdfFolder"})
-            zdfIcon = pyUtils.createPath((self.getAddonPath(), 'resources', 'icons', 'zdf.png'))
-            ui.addDirectoryItem(pTitle='ZDF', pUrl=zdfFolderUrl, pIcon=zdfIcon)
+            ui.addDirectoryItem(pTitle='ZDF', pUrl=self.generateUrl({'mode': 'zdfFolder'}), pIcon=self._icon('zdf.png'))
         #
-        dataArray = sorted(dataArray, key=lambda d: d.aired, reverse=True) 
+        dataArray = sorted(dataArray, key=lambda d: d.aired or '', reverse=True)
         #
         ui.addItems(dataArray)
         ui.render()

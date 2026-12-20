@@ -54,27 +54,20 @@ class DpTagesschau(DpBase):
         dataModel.url = self._extractVideo(channel)
         if not dataModel.url:
             return None
-        dataModel.duration = self._extractDuration(channel)
-        dataModel.urlAdaptive = dataModel.url
         dataModel.mode = 'play'
         #
         # sometimes title is empty
         if dataModel.title is None:
             dataModel.title = self._extractTrackingTitle(channel)
         #
+        # current broadcast: air date from its start (epoch seconds)
         startTime = channel.get('start')
-        endTime = channel.get('end')
-        if dataModel.title is not None and dataModel.title.startswith('Aktuelle Sendung: Tagesthemen') and startTime is not None and endTime is not None:
-            dataModel.urlAdaptive = dataModel.urlAdaptive + '?start={}&end={}'.format(startTime, (startTime+1000)) #??
-            self.logger.debug('Aktuelle Sendung {}',dataModel.urlAdaptive)
-            self.logger.debug('Aktuelle Sendung Times start {} end {}',startTime,endTime)
-            dataModel.aired = datetime.datetime.fromtimestamp(startTime).isoformat()
-        elif dataModel.title is not None and dataModel.title.startswith('Aktuelle Sendung') and startTime is not None and endTime is not None:
-            dataModel.urlAdaptive = dataModel.urlAdaptive + '?start={}&end={}'.format(startTime, endTime)
-            self.logger.debug('Aktuelle Sendung Times start {} end {}',startTime,endTime)
-            self.logger.debug('Aktuelle Sendung {}',dataModel.urlAdaptive)
-            dataModel.aired = datetime.datetime.fromtimestamp(startTime).isoformat()
+        if startTime and dataModel.title.startswith('Aktuelle Sendung'):
+            self.logger.debug('Aktuelle Sendung {} start {}', dataModel.title, startTime)
+            dataModel.aired = datetime.datetime.fromtimestamp(startTime).strftime('%Y-%m-%d %H:%M:%S')
         #
+        # without air date it is a livestream: its tracking length (24 h) is no duration
+        dataModel.duration = self._extractDuration(channel) if dataModel.aired else None
         return dataModel
 
     def loadEpisode(self, pUrl):
@@ -207,10 +200,9 @@ class DpTagesschau(DpBase):
             return None
 
     def _extractDate(self, rootElement):
-        dt = '1970-01-01 00:00:00'
-        if rootElement.get('date') is not None and len(rootElement.get('date')) > 0:
-          dt = rootElement.get('date')[0:19].replace('T', ' ')
-        return dt
+        """ date as local time 'YYYY-MM-DD HH:MM:SS', None without """
+        value = rootElement.get('date')
+        return value[0:19].replace('T', ' ') if value else None
 
     def _extractImage(self, rootElement):
         self.logger.debug('_extractImage from {}',rootElement)
