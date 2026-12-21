@@ -37,6 +37,10 @@ class Main(Kodi):
         self.logger.info('Run Plugin with Parameters {}', self.getParameters())
         if mode == 'playZdfItem':
             self._playZdf(self._urlParameter())
+        elif mode == self.DOWNLOAD_MODE:
+            self.runDownload()
+        elif mode == 'downloadZdfItem':
+            self._downloadZdf(self.getParameters('targetUrl'))
         elif mode == 'play':
             self._play(self._urlParameter())
         elif mode == 'zdfFolder':
@@ -82,8 +86,8 @@ class Main(Kodi):
         self.logger.info('Play Url {}', pUrl)
         self.playItem(pUrl)
 
-    def _playZdf(self, pUrl):
-        """ Resolves a ZDF video: first adaptive (hls) stream, else first mp4 """
+    def _zdfLinks(self, pUrl):
+        """ Stream urls of a ZDF video (DpZdfHeute.loadVideoUrl), {} on an error (logged) """
         self.logger.debug('resolve target url for ZDF {}', pUrl)
         try:
             vLinks = DpZdfHeute(self).loadVideoUrl(pUrl)
@@ -91,6 +95,20 @@ class Main(Kodi):
             self.logger.error('ZDF video not loaded {}: {!r}', pUrl, err)
             vLinks = {}
         self.logger.debug('VideoUrls {}', vLinks)
+        return vLinks
+
+    def _downloadZdf(self, pUrl):
+        """ Downloads the first mp4 of a ZDF video (context menu) """
+        urls = self._zdfLinks(pUrl).get('mp4', []) if pUrl else []
+        if not urls:
+            self.logger.error('download failed: no mp4 for {}', pUrl)
+            self.showNotification(self.TEXT_NO_VIDEO)
+            return
+        self.runDownload(urls[0])
+
+    def _playZdf(self, pUrl):
+        """ Resolves a ZDF video: first adaptive (hls) stream, else first mp4 """
+        vLinks = self._zdfLinks(pUrl)
         urls = vLinks.get('adaptive', []) + vLinks.get('mp4', [])
         if not urls:
             self.logger.error('play failed: no stream for {}', pUrl)

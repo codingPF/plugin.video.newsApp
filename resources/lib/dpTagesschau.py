@@ -21,6 +21,8 @@ class DpTagesschau(DpBase):
     URL_CHANNELS = 'https://www.tagesschau.de/api2u/channels'
     URL_NEWS = 'https://www.tagesschau.de/api2u/news'
     URL_ARCHIVE = 'https://www.tagesschau.de/archiv/sendungen?datum={}'
+    # mp4 files of a video for the download, largest first
+    DOWNLOAD_STREAMS = ('h264xl', 'h264m', 'h264s')
     # json of the archive page in data-v attributes; [^"]* stays inside the attribute
     ARCHIVE_DATA = re.compile(r'data-v\s*=\s*"([^"]*)"')
     # broadcastedOnDateTime, e.g. 2026-12-19T19:00:00+0000
@@ -59,6 +61,7 @@ class DpTagesschau(DpBase):
         dataModel = self._newModel(pChannel.get('sophoraId'), title, self._extractDate(pChannel),
                                    self._extractImage(pChannel), url)
         dataModel.mode = 'play'
+        dataModel.downloadUrl = self._extractDownload(pChannel)
         #
         # current broadcast: air date from its start (epoch seconds; an invalid start keeps the date)
         startTime = pChannel.get('start')
@@ -93,6 +96,7 @@ class DpTagesschau(DpBase):
             return None
         dataModel = self._newModel(pEntry.get('sophoraId'), pEntry.get('title'), self._extractDate(pEntry),
                                    self._extractImage(pEntry), url)
+        dataModel.downloadUrl = self._extractDownload(pEntry)
         dataModel.duration = self._extractDuration(pEntry)
         return dataModel
 
@@ -137,6 +141,8 @@ class DpTagesschau(DpBase):
         dataModel = self._newModel(meta.get('title'), meta.get('title'), pyUtils.epoch_or_none(meta.get('broadcastedOnDateTime'), self.ARCHIVE_TIME),
                                    image, url)
         dataModel.duration = pyUtils.extractJsonValue(pMc, 'pluginData', 'trackingAgf@all', 'clipData', 'length')
+        # a stream (m3u8) gets no download entry (Kodi.downloadContextMenu)
+        dataModel.downloadUrl = url
         return dataModel
 
     def _extractDate(self, pElement):
@@ -150,6 +156,14 @@ class DpTagesschau(DpBase):
     def _extractVideo(self, pElement):
         """ Url of the adaptive stream, '' without """
         return pyUtils.extractJsonValue(pElement, 'streams', 'adaptivestreaming') or ''
+
+    def _extractDownload(self, pElement):
+        """ Url of the largest mp4 (DOWNLOAD_STREAMS), None without """
+        for key in self.DOWNLOAD_STREAMS:
+            url = pyUtils.extractJsonValue(pElement, 'streams', key)
+            if url:
+                return url
+        return None
 
     def _extractTrackingTitle(self, pElement):
         """ Title of the tracking data (second entry), 'UNK' without """

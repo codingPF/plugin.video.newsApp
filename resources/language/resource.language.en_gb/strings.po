@@ -41,3 +41,7 @@ msgstr ""
 msgctxt "#30021"
 msgid "Archive {0}"
 msgstr ""
+
+msgctxt "#30004"
+msgid "Download folder"
+msgstr "Download folder"

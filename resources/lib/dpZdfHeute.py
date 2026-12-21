@@ -71,6 +71,9 @@ class DpZdfHeute(DpBase):
                                    self._extractImage(pTeaser), url)
         dataModel.description = pTeaser.get('description')
         dataModel.mode = 'playZdfItem'
+        # the mp4 is resolved by the download call (like playZdfItem)
+        dataModel.downloadUrl = url
+        dataModel.downloadMode = 'downloadZdfItem'
         dataModel.duration = pyUtils.extractJsonValue(pTeaser, 'video', 'duration')
         return dataModel
 
