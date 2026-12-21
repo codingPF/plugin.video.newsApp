@@ -66,9 +66,8 @@ class Main(Kodi):
 
     def getARDArchiveDaysBack(self):
         """ Setting: days of the ARD archive (ARCHIVE_DAYS_MIN..MAX, ARCHIVE_DAYS_DEFAULT if invalid) """
-        try:
-            days = int(float(self.getSetting('ARDArchiveDays')))
-        except ValueError:
+        days = pyUtils.int_or_none(self.getSetting('ARDArchiveDays'))
+        if days is None:
             return self.ARCHIVE_DAYS_DEFAULT
         return max(self.ARCHIVE_DAYS_MIN, min(self.ARCHIVE_DAYS_MAX, days))
 

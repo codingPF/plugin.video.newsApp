@@ -134,20 +134,10 @@ class DpTagesschau(DpBase):
         meta = pMc.get('meta') or {}
         image = pyUtils.extractJsonValue(meta, 'images', 0, 'url')
         image = image.replace('{size}', '1x1-small').replace('{width}', '512') if image else ''
-        dataModel = self._newModel(meta.get('title'), meta.get('title'), self._epoch(meta.get('broadcastedOnDateTime')),
+        dataModel = self._newModel(meta.get('title'), meta.get('title'), pyUtils.epoch_or_none(meta.get('broadcastedOnDateTime'), self.ARCHIVE_TIME),
                                    image, url)
         dataModel.duration = pyUtils.extractJsonValue(pMc, 'pluginData', 'trackingAgf@all', 'clipData', 'length')
         return dataModel
-
-    def _epoch(self, pTimestamp):
-        """ Epoch seconds of a time with offset ('+0000', '+01:00', 'Z'), None if missing or invalid """
-        if not pTimestamp:
-            return None
-        try:
-            return pyUtils.epoch_from_timestamp(pTimestamp, self.ARCHIVE_TIME)
-        except ValueError:
-            self.logger.debug('invalid time {}', pTimestamp)
-            return None
 
     def _extractDate(self, pElement):
         """ date as local time 'YYYY-MM-DD HH:MM:SS', None without """
