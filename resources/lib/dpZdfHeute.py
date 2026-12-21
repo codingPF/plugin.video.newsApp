@@ -39,7 +39,7 @@ class DpZdfHeute(DpBase):
         Raises:
             Exception: network errors, no json
         """
-        data = self._loadJson(self.URL_TV_PAGE)
+        data = self.loader.loadJson(self.URL_TV_PAGE)
         return self._mapEntries(pyUtils.extractJsonValue(data, 'stage', 'teaser'), self._teaserToModel)
 
     def loadBroadcasts(self, pUrl):
@@ -56,7 +56,7 @@ class DpZdfHeute(DpBase):
             Exception: network errors, no json
         """
         resultArray = []
-        data = self._loadJson(pUrl)
+        data = self.loader.loadJson(pUrl)
         for module in data.get('module') or []:
             if isinstance(module, dict):
                 resultArray.extend(self._mapEntries(module.get('teaser'), self._teaserToModel))
@@ -84,7 +84,7 @@ class DpZdfHeute(DpBase):
         Raises:
             Exception: network errors, no json
         """
-        data = self._loadJson(self.URL_TV_PAGE)
+        data = self.loader.loadJson(self.URL_TV_PAGE)
         return self._mapEntries(pyUtils.extractJsonValue(data, 'module', 0, 'teaser'), self._showToModel)
 
     def _showToModel(self, pShow):
@@ -107,7 +107,7 @@ class DpZdfHeute(DpBase):
         Raises:
             Exception: network errors, no json
         """
-        data = self._loadJson(pUrl, self.VIDEO_API_HEADER, pAge=0)
+        data = self.loader.loadJson(pUrl, self.VIDEO_API_HEADER, pAge=0, pStore=False)
         #
         urls = {'application/x-mpegURL': [], 'video/mp4': []}
         for prio in pyUtils.extractJsonValue(data, 'priorityList') or []:

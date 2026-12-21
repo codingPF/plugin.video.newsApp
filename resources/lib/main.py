@@ -71,10 +71,6 @@ class Main(Kodi):
             return self.ARCHIVE_DAYS_DEFAULT
         return max(self.ARCHIVE_DAYS_MIN, min(self.ARCHIVE_DAYS_MAX, days))
 
-    def _icon(self, pName):
-        """ Path of an icon in resources/icons """
-        return pyUtils.createPath((self.getAddonPath(), 'resources', 'icons', pName))
-
     # Play
 
     def _play(self, pUrl):
@@ -109,7 +105,7 @@ class Main(Kodi):
         self.logger.debug('_generateArdFolder')
         dataArray = DpTagesschau(self).loadShows()
         ui = KodiUI(self)
-        archiveIcon = self._icon('ard.png')
+        archiveIcon = self.getIconPath('ard.png')
         today = datetime.date.today()
         for i in range(self.getARDArchiveDaysBack()):
             day = today - datetime.timedelta(days=i)
@@ -184,11 +180,11 @@ class Main(Kodi):
         #
         if self.isUseArd():
             dataArray.extend(self._loadSource('ARD', DpTagesschau(self).loadData))
-            ui.addDirectoryItem(pTitle='ARD', pUrl=self.generateUrl({'mode': 'ardFolder'}), pIcon=self._icon('ard.png'))
+            ui.addDirectoryItem(pTitle='ARD', pUrl=self.generateUrl({'mode': 'ardFolder'}), pIcon=self.getIconPath('ard.png'))
         #
         if self.isUseZdf():
             dataArray.extend(self._loadSource('ZDF', DpZdfHeute(self).loadData))
-            ui.addDirectoryItem(pTitle='ZDF', pUrl=self.generateUrl({'mode': 'zdfFolder'}), pIcon=self._icon('zdf.png'))
+            ui.addDirectoryItem(pTitle='ZDF', pUrl=self.generateUrl({'mode': 'zdfFolder'}), pIcon=self.getIconPath('zdf.png'))
         #
         dataArray = sorted(dataArray, key=lambda d: d.aired or '', reverse=True)
         #

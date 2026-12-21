@@ -2,15 +2,14 @@
 """
 Common base of the data providers
 
-Answers of the apis are kept in a file cache (<profile>/cache): lists for
+Answers of the apis are kept in a file cache (<profile>/cache, ckfw Loader): lists for
 CACHE_LIST seconds, so going back in Kodi does not load them again.
 
 SPDX-License-Identifier: MIT
 """
-from ckfw import utils as pyUtils
 from ckfw.cache import Cache
 from ckfw.params import Params
-from ckfw.webResource import WebResource
+from ckfw.webResource import Loader
 
 
 class DpBase(object):
@@ -37,45 +36,8 @@ class DpBase(object):
         self.logger = self.addon.createLogger(pTopic)
         # the longest lifetime as default: the daily cleanup keeps archive days
         self.cache = Cache(cacheTime=self.CACHE_FINAL, subdir=self.CACHE_DIR, baseDir=pAddon.getAddonDataPath())
-
-    def _loadText(self, pUrl, pHeader=None, pAge=CACHE_LIST):
-        """
-        Downloads an url as text (utf-8), from the cache if it is younger than pAge
-
-        Args:
-            pUrl(str): the url
-
-            pHeader(dict, optional): http headers
-
-            pAge(int): maximum age of a cached answer in seconds; 0 loads always and caches nothing
-
-        Returns:
-            str: the text
-
-        Raises:
-            Exception: network errors, abort (nothing is cached)
-        """
-        if pAge > 0:
-            text = self.cache.get(pUrl, pAge)
-            if text is not None:
-                self.logger.debug('from cache {}', pUrl)
-                return text
-        text = WebResource(self.addon, pUrl, pHeader).retrieveAsString().decode('utf-8')
-        if pAge > 0:
-            self.cache.set(pUrl, text)
-        return text
-
-    def _loadJson(self, pUrl, pHeader=None, pAge=CACHE_LIST):
-        """
-        Downloads an url and parses the json; arguments as _loadText
-
-        Returns:
-            dict or list: the json, objects in the order of the api (also in Python 2)
-
-        Raises:
-            ValueError: no json; Exception: network errors, abort
-        """
-        return pyUtils.json_loads(self._loadText(pUrl, pHeader, pAge))
+        # lists for CACHE_LIST seconds unless a call says otherwise
+        self.loader = Loader(pAddon, self.cache, pAge=self.CACHE_LIST)
 
     def _mapEntries(self, pEntries, pMapper):
         """

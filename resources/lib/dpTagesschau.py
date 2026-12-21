@@ -45,7 +45,7 @@ class DpTagesschau(DpBase):
             Exception: network errors, no json
         """
         self.logger.debug('loadData')
-        data = self._loadJson(self.URL_CHANNELS)
+        data = self.loader.loadJson(self.URL_CHANNELS)
         return self._mapEntries(data.get('channels'), self._channelToModel)
 
     def _channelToModel(self, pChannel):
@@ -81,7 +81,7 @@ class DpTagesschau(DpBase):
             Exception: network errors, no json
         """
         self.logger.debug('loadShows')
-        data = self._loadJson(self.URL_NEWS)
+        data = self.loader.loadJson(self.URL_NEWS)
         return self._mapEntries(data.get('news'), self._newsToModel)
 
     def _newsToModel(self, pEntry):
@@ -111,7 +111,7 @@ class DpTagesschau(DpBase):
         """
         self.logger.debug('loadArchive {}', pDate)
         age = self.CACHE_FINAL if pDate and pDate < datetime.date.today().isoformat() else self.CACHE_LIST
-        page = self._loadText(self.URL_ARCHIVE.format(pDate), pAge=age)
+        page = self.loader.loadText(self.URL_ARCHIVE.format(pDate), pAge=age)
         return self._mapEntries(self._archiveMediaCollections(page), self._archiveToModel)
 
     def _archiveMediaCollections(self, pPage):
