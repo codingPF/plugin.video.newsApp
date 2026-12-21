@@ -127,7 +127,8 @@ class Main(Kodi):
         today = datetime.date.today()
         for i in range(self.getARDArchiveDaysBack()):
             day = today - datetime.timedelta(days=i)
-            title = self.localizeString(self.TEXT_ARCHIVE).format(day.strftime('%d.%m.%Y'))  # digits only
+            # ISO date in every language (user 21.12.2026)
+            title = self.localizeString(self.TEXT_ARCHIVE).format(day.isoformat())
             ui.addDirectoryItem(pTitle=title, pUrl=self.generateUrl({'mode': 'ARDArchive', 'date': day.isoformat()}),
                                 pIcon=archiveIcon)
         ui.addItems(dataArray, 'play')
