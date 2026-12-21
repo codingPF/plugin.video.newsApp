@@ -141,8 +141,10 @@ class DpTagesschau(DpBase):
         dataModel = self._newModel(meta.get('title'), meta.get('title'), pyUtils.epoch_or_none(meta.get('broadcastedOnDateTime'), self.ARCHIVE_TIME),
                                    image, url)
         dataModel.duration = pyUtils.extractJsonValue(pMc, 'pluginData', 'trackingAgf@all', 'clipData', 'length')
-        # a stream (m3u8) gets no download entry (Kodi.downloadContextMenu)
-        dataModel.downloadUrl = url
+        # download: the largest mp4 (the media list ends with the stream, which gets no download entry)
+        mp4 = [media.get('url') for media in pyUtils.extractJsonValue(pMc, 'streams', 0, 'media') or []
+               if isinstance(media, dict) and (media.get('url') or '').lower().endswith('.mp4')]
+        dataModel.downloadUrl = mp4[-1] if mp4 else url
         return dataModel
 
     def _extractDate(self, pElement):
