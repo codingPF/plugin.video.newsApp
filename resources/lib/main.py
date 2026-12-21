@@ -6,12 +6,8 @@ SPDX-License-Identifier: MIT
 
 """
 import datetime
-import re
-import xbmcgui
-import xbmcplugin
 from ckfw.kodi import Kodi
 from ckfw.kodiUi import KodiUI
-from ckfw import addon as ckfwAddon
 from ckfw import utils as pyUtils
 from .dpTagesschau import DpTagesschau
 from .dpZdfHeute import DpZdfHeute
@@ -85,7 +81,8 @@ class Main(Kodi):
     def _play(self, pUrl):
         """ Resolves the call to pUrl; without url the call fails """
         if not pUrl:
-            self._playFailed('no url')
+            self.logger.error('play failed: no url')
+            self.playFailed(self.TEXT_NO_VIDEO)
             return
         self.logger.info('Play Url {}', pUrl)
         self.playItem(pUrl)
@@ -101,18 +98,10 @@ class Main(Kodi):
         self.logger.debug('VideoUrls {}', vLinks)
         urls = vLinks.get('adaptive', []) + vLinks.get('mp4', [])
         if not urls:
-            self._playFailed('no stream for {}'.format(pUrl))
+            self.logger.error('play failed: no stream for {}', pUrl)
+            self.playFailed(self.TEXT_NO_VIDEO)
             return
         self._play(urls[0])
-
-    def _playFailed(self, pReason):
-        """ Tells Kodi that the call has no video (no endless waiting) and shows a notification """
-        self.logger.error('play failed: {}', pReason)
-        xbmcplugin.setResolvedUrl(self.getAddonHandle(), False, xbmcgui.ListItem(offscreen=True))
-        # text with umlauts: unicode, as utf-8 bytes for Kodi 18 (Python 2)
-        message = u'Notification({0},{1})'.format(pyUtils.py2_decode(ckfwAddon.getAddonInfo('name')),
-                                                   pyUtils.py2_decode(self.localizeString(self.TEXT_NO_VIDEO)))
-        self.executebuiltin(pyUtils.py2_encode(message))
 
     # Processors
 
@@ -125,7 +114,7 @@ class Main(Kodi):
         today = datetime.date.today()
         for i in range(self.getARDArchiveDaysBack()):
             day = today - datetime.timedelta(days=i)
-            title = self.localizeString(self.TEXT_ARCHIVE).format(pyUtils.py2_decode(day.strftime('%d.%m.%Y')))
+            title = self.localizeString(self.TEXT_ARCHIVE).format(day.strftime('%d.%m.%Y'))  # digits only
             ui.addDirectoryItem(pTitle=title, pUrl=self.generateUrl({'mode': 'ARDArchive', 'date': day.isoformat()}),
                                 pIcon=archiveIcon)
         ui.addItems(dataArray, 'play')
@@ -147,7 +136,7 @@ class Main(Kodi):
     def _generateARDArchive(self, pDate):
         """ Broadcasts of one day of the ARD archive; an invalid day gives an empty list """
         self.logger.debug('_generateARDArchive {}', pDate)
-        if self._isDate(pDate):
+        if pyUtils.date_from_iso(pDate) is not None:
             entries = DpTagesschau(self).loadArchive(pDate)
         else:
             self.logger.error('invalid archive date {}', pDate)
@@ -166,17 +155,6 @@ class Main(Kodi):
         ui = KodiUI(self)
         ui.addItems(pEntries, pMode)
         ui.render()
-
-    @staticmethod
-    def _isDate(pValue):
-        """ True for a valid day 'YYYY-MM-DD' """
-        if not pValue or not re.match(r'^\d{4}-\d{2}-\d{2}$', pValue):
-            return False
-        try:
-            datetime.datetime.strptime(pValue, '%Y-%m-%d')
-        except ValueError:
-            return False
-        return True
 
     def _loadSource(self, pName, pLoader):
         """

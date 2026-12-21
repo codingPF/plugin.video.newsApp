@@ -6,17 +6,10 @@ SPDX-License-Identifier: MIT
 """
 
 # pylint: disable=line-too-long
-import json
 import re
 import datetime
 from ckfw import utils as pyUtils
 from .dpBase import DpBase
-
-try:
-    from html import unescape  # Python 3
-except ImportError:  # Python 2
-    from HTMLParser import HTMLParser
-    unescape = HTMLParser().unescape
 
 
 class DpTagesschau(DpBase):
@@ -67,11 +60,11 @@ class DpTagesschau(DpBase):
                                    self._extractImage(pChannel), url)
         dataModel.mode = 'play'
         #
-        # current broadcast: air date from its start (epoch seconds)
+        # current broadcast: air date from its start (epoch seconds; an invalid start keeps the date)
         startTime = pChannel.get('start')
         if startTime and title.startswith('Aktuelle Sendung'):
             self.logger.debug('Aktuelle Sendung {} start {}', title, startTime)
-            dataModel.aired = datetime.datetime.fromtimestamp(startTime).strftime('%Y-%m-%d %H:%M:%S')
+            dataModel.aired = pyUtils.local_time_from_epoch(startTime) or dataModel.aired
         #
         # without air date it is a livestream: its tracking length (24 h) is no duration
         dataModel.duration = self._extractDuration(pChannel) if dataModel.aired else None
@@ -126,7 +119,7 @@ class DpTagesschau(DpBase):
         result = []
         for raw in self.ARCHIVE_DATA.findall(pPage):
             try:
-                data = json.loads(unescape(raw))
+                data = pyUtils.json_loads(pyUtils.html_unescape(raw))
             except ValueError:
                 continue  # no json
             if isinstance(data, dict) and isinstance(data.get('mc'), dict):

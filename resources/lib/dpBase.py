@@ -7,7 +7,7 @@ CACHE_LIST seconds, so going back in Kodi does not load them again.
 
 SPDX-License-Identifier: MIT
 """
-import json
+from ckfw import utils as pyUtils
 from ckfw.cache import Cache
 from ckfw.params import Params
 from ckfw.webResource import WebResource
@@ -70,12 +70,12 @@ class DpBase(object):
         Downloads an url and parses the json; arguments as _loadText
 
         Returns:
-            dict or list: the json
+            dict or list: the json, objects in the order of the api (also in Python 2)
 
         Raises:
             ValueError: no json; Exception: network errors, abort
         """
-        return json.loads(self._loadText(pUrl, pHeader, pAge))
+        return pyUtils.json_loads(self._loadText(pUrl, pHeader, pAge))
 
     def _mapEntries(self, pEntries, pMapper):
         """
